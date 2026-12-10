@@ -1,0 +1,81 @@
+
+name: Build qui for Keenetic MT7621
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-keenetic.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build MIPS32LE Softfloat
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Install pnpm
+        run: npm install -g pnpm@11.1.2
+
+      - name: Build frontend
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+
+      - name: Embed frontend
+        run: |
+          rm -rf internal/web/dist
+          mkdir -p internal/web/dist
+          cp -a web/dist/. internal/web/dist/
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Download Go dependencies
+        run: go mod download
+
+      - name: Compile for Keenetic
+        env:
+          GOOS: linux
+          GOARCH: mipsle
+          GOMIPS: softfloat
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p output
+          go build \
+            -trimpath \
+            -ldflags="-s -w" \
+            -o output/qui \
+            ./cmd/qui
+
+      - name: Verify binary
+        run: |
+          file output/qui
+          readelf -h output/qui
+          ls -lh output/qui
+
+      - name: Create archive
+        run: |
+          tar -czf qui-keenetic-mipsle-softfloat.tar.gz \
+            -C output qui
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: qui-keenetic-mipsle-softfloat
+          path: qui-keenetic-mipsle-softfloat.tar.gz
+          if-no-files-found: error
+          retention-days: 30
